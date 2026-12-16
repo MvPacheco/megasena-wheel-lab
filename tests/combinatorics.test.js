@@ -3,7 +3,8 @@
  *
  * Independently verifies combinadic bijections, neighbor enumerators, 100% brute-force
  * coverage proofs across L(v, 6, t, m) configurations, known optimal wheel sizes, exact
- * linearity-of-expectation financial identities, and export formatters.
+ * PG(3,2) STS(15), Full 60-Number Unconditional Quadra L(60, 6, 4, 6), linearity-of-expectation
+ * financial identities, and export formatters.
  */
 
 import {
@@ -17,7 +18,17 @@ import {
 } from '../src/js/combinatorics.js';
 import { generateCombinatorialWheel } from '../src/js/setCoverEngine.js';
 import { simulateAllDrawsExhaustive, evaluateSingleDraw } from '../src/js/roiSimulator.js';
-import { formatTicketLine, buildCsvContent, buildTxtReport } from '../src/js/exporter.js';
+import {
+  generateSTS15,
+  generateOptimalL30_3_2_3,
+  verifyL30_3_2_3Exhaustive,
+  generateFull60QuadraWheel,
+  evaluateFull60SingleDraw,
+  TOTAL_MEGASENA_DRAWS,
+  QUADRA_HITS_PER_TICKET,
+  QUINA_HITS_PER_TICKET,
+} from '../src/js/full60Engine.js';
+import { formatTicketLine, buildCsvContent, buildTxtReport, buildFull60TxtReport } from '../src/js/exporter.js';
 
 function assert(condition, message) {
   if (!condition) {
@@ -25,9 +36,6 @@ function assert(condition, message) {
   }
 }
 
-/**
- * Independent brute-force verifier (pure popcount32 scan, zero dependency on neighbor enumerators).
- */
 function bruteForceVerifyCoverage(ticketMasks, v, t, m) {
   const targets = generateAllMasks(v, m);
   for (let u = 0; u < targets.length; u++) {
@@ -120,7 +128,6 @@ export async function runAllTests() {
         assert(seen.has(r), `Missing target rank ${r} in (${t},${m})`);
       }
 
-      // Reverse direction: covering candidates for sample target
       const sampleTarget = allTargets[19];
       const expectedCands = new Set();
       for (let c = 0; c < allCands.length; c++) {
@@ -155,7 +162,7 @@ export async function runAllTests() {
     return 'All trivial designs achieve exact optimum = 1 ticket';
   });
 
-  // 4. Known Optimal Covering Bounds: L(9,6,4,6)=3, L(10,6,4,6)=3, L(12,6,4,6)<=7
+  // 4. Known Optimal Covering Bounds
   test('Known tight bounds: L(9,6,4,6)=3, L(10,6,4,6)=3, L(12,6,4,6)≤7', () => {
     const w9 = generateCombinatorialWheel({
       pool: [1, 2, 3, 4, 5, 6, 7, 8, 9],
@@ -268,7 +275,6 @@ export async function runAllTests() {
       'Expected Senas deviated from analytical identity'
     );
 
-    // Cross-check single-draw evaluator against exhaustive worst-case
     const single = evaluateSingleDraw(
       w.ticketMasks,
       w.tickets,
@@ -317,6 +323,79 @@ export async function runAllTests() {
     assert(txt.includes('L(10, 6, 4, 6)') && txt.includes('Game 01:'), 'TXT report incomplete');
 
     return 'Formatted output, CSV (UTF-8 BOM), and TXT report verified';
+  });
+
+  // 9. Exact PG(3,2) Steiner Triple System STS(15) & Optimal L(30,3,2,3) Proof
+  test('PG(3,2) STS(15) exact pair partition (105/105 once) & L(30,3,2,3) (4,060/4,060)', () => {
+    const sts = generateSTS15();
+    assert(sts.length === 35, `Expected 35 STS(15) triples, got ${sts.length}`);
+    const pairCount = new Uint8Array(15 * 15);
+    for (const [a, b, c] of sts) {
+      assert(a >= 0 && a < b && b < c && c < 15, `Invalid STS triple [${a},${b},${c}]`);
+      pairCount[a * 15 + b]++;
+      pairCount[a * 15 + c]++;
+      pairCount[b * 15 + c]++;
+    }
+    for (let i = 0; i < 15; i++) {
+      for (let j = i + 1; j < 15; j++) {
+        assert(pairCount[i * 15 + j] === 1, `Pair (${i},${j}) covered ${pairCount[i * 15 + j]} times, expected 1`);
+      }
+    }
+
+    const triples30 = generateOptimalL30_3_2_3();
+    assert(triples30.length === 70, `Expected 70 triples for L(30,3,2,3), got ${triples30.length}`);
+    const v30 = verifyL30_3_2_3Exhaustive(triples30);
+    assert(v30.verified && v30.coveredTriples === 4060, `L(30,3,2,3) verification failed: ${v30.coveredTriples}/4060`);
+
+    return 'Exact 35-triple STS(15) + 70-triple Mantel-optimal L(30,3,2,3) verified 100%';
+  });
+
+  // 10. Full 60-Number Unconditional Quadra Closure L(60, 6, 4, 6)
+  test('Full 60-number unconditional Quadra closure L(60,6,4,6): proof, uniqueness, splits & EV', () => {
+    const fin = { unitPrice: 6.0, prizeQuadra: 800.0, prizeQuina: 58000.0, prizeSena: 15000000.0 };
+    const f60 = generateFull60QuadraWheel({ financials: fin });
+
+    assert(f60.verification.verified, 'Full-60 wheel failed algebraic proof');
+    assert(f60.verification.c30QuadsVerified === 27405, 'C(30,6,4) did not verify all 27,405 4-subsets');
+    assert(f60.verification.l30TriplesVerified === 4060, 'L(30,3,2,3) did not verify all 4,060 3-subsets');
+    assert(f60.verification.stressTest.misses === 0, 'Empirical stress test found uncovered draws');
+
+    const seen = new Set();
+    for (let i = 0; i < f60.tickets.length; i++) {
+      const t = f60.tickets[i];
+      assert(t.length === 6, `Ticket ${i} length !== 6`);
+      for (let k = 0; k < 6; k++) {
+        assert(t[k] >= 1 && t[k] <= 60, `Ball out of range: ${t[k]}`);
+        if (k > 0) assert(t[k] > t[k - 1], `Ticket ${i} not strictly sorted`);
+      }
+      const key = t.join('-');
+      assert(!seen.has(key), `Duplicate ticket detected: ${key}`);
+      seen.add(key);
+    }
+
+    const splitDraws = [
+      [1, 5, 11, 17, 24, 29],
+      [2, 8, 14, 19, 27, 45],
+      [3, 9, 16, 28, 33, 55],
+      [4, 12, 23, 35, 48, 59],
+      [7, 21, 32, 41, 50, 58],
+      [15, 31, 38, 44, 52, 60],
+      [34, 39, 43, 49, 54, 57],
+    ];
+    for (const draw of splitDraws) {
+      const res = evaluateFull60SingleDraw(f60.lowMasks, f60.highMasks, draw, fin);
+      assert(res.totalWinningTickets >= 1, `Draw ${draw.join('-')} won 0 tickets!`);
+    }
+
+    const expectedQ4 = (f60.ticketCount * QUADRA_HITS_PER_TICKET) / TOTAL_MEGASENA_DRAWS;
+    const expectedQ5 = (f60.ticketCount * QUINA_HITS_PER_TICKET) / TOTAL_MEGASENA_DRAWS;
+    assert(Math.abs(f60.analysis.expected.quadras - expectedQ4) < 1e-12, 'Full-60 E[Quadras] mismatch');
+    assert(Math.abs(f60.analysis.expected.quinas - expectedQ5) < 1e-12, 'Full-60 E[Quinas] mismatch');
+
+    const txt = buildFull60TxtReport(f60);
+    assert(txt.includes('L(60, 6, 4, 6)') && /Game 0*1: /.test(txt), 'Full-60 TXT report malformed');
+
+    return `L(60,6,4,6)=${f60.ticketCount.toLocaleString()} unique games (${f60.components.halfACount}+${f60.components.halfBCount}+${f60.components.crossCount}) built & proven in ${Math.round(f60.computeTimeMs)}ms | E[Q4]=${f60.analysis.expected.quadras.toFixed(2)}, 0/2,000 misses`;
   });
 
   return results;

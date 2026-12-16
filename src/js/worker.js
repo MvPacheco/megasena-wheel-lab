@@ -1,19 +1,43 @@
 /**
  * @fileoverview Dedicated Web Worker for non-blocking combinatorial Set Cover & ROI Simulation.
  *
- * Isolates heavy combinatorial computation (Incremental Set Cover, Tabu Local Search,
- * Exhaustive Coverage Verification, and Exhaustive C(v, 6) Financial Simulation) off the
- * main browser UI thread so animations, progress telemetry, and cancellation remain instant.
+ * Supports BOTH:
+ *   1. Full 60-Number Mega-Sena Unconditional Quadra Closure L(60, 6, 4, 6)
+ *   2. Custom Pool (6-20 numbers) Exact Set Cover L(v, 6, t, m) + Exhaustive C(v, 6) ROI Simulation
  */
 
 import { generateCombinatorialWheel } from './setCoverEngine.js';
 import { simulateAllDrawsExhaustive } from './roiSimulator.js';
+import { generateFull60QuadraWheel } from './full60Engine.js';
 
 self.onmessage = (event) => {
   const { id, type, payload } = event.data;
 
   try {
-    if (type === 'SOLVE_AND_SIMULATE') {
+    if (type === 'SOLVE_FULL_60') {
+      const { financials } = payload;
+      const result = generateFull60QuadraWheel({
+        financials,
+        onProgress: (progress) => {
+          self.postMessage({ id, type: 'PROGRESS', payload: progress });
+        },
+      });
+
+      const lowBuffer = result.lowMasks.buffer;
+      const highBuffer = result.highMasks.buffer;
+      self.postMessage(
+        {
+          id,
+          type: 'FULL_60_RESULT',
+          payload: {
+            ...result,
+            lowMasks: result.lowMasks,
+            highMasks: result.highMasks,
+          },
+        },
+        [lowBuffer, highBuffer]
+      );
+    } else if (type === 'SOLVE_AND_SIMULATE') {
       const { pool, targetHits, conditionHits, optimizationDepth, financials } = payload;
 
       const wheel = generateCombinatorialWheel({
@@ -48,7 +72,6 @@ self.onmessage = (event) => {
         payload: {
           wheel: {
             ...wheel,
-            // Transfer typed array cleanly
             ticketMasks: Array.from(wheel.ticketMasks),
           },
           simulation,

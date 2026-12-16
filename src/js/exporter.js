@@ -100,6 +100,47 @@ export function buildTxtReport(wheel, simulation) {
 }
 
 /**
+ * Generates a full downloadable .txt report for the Full 60-Number Unconditional Quadra Wheel L(60,6,4,6).
+ *
+ * @param {object} full60
+ * @returns {string}
+ */
+export function buildFull60TxtReport(full60) {
+  const a = full60.analysis;
+  const c = full60.components;
+  const header = [
+    '========================================================================',
+    '  MEGA-SENA FULL 60-NUMBER UNCONDITIONAL QUADRA CLOSURE — L(60, 6, 4, 6)',
+    '========================================================================',
+    `Generated:              ${new Date().toISOString()}`,
+    `Universe Covered:       ALL 60 numbers (50,063,860 possible Mega-Sena draws)`,
+    `Guarantee:              100.00% UNCONDITIONAL >= 1 Quadra on EVERY draw`,
+    `Construction Proof:     C(30,6,4)_A (${c.halfACount}) + C(30,6,4)_B (${c.halfBCount}) + PG(3,2) STS(15)^2 (${c.crossCount})`,
+    `Exhaustive Checks:      27,405/27,405 4-subsets per half + 4,060/4,060 3-subsets per half`,
+    '------------------------------------------------------------------------',
+    '  COST & EXACT EXPECTED RETURN (Linearity of Expectation over C(60,6))',
+    '------------------------------------------------------------------------',
+    `Total Simple Bets:      ${a.ticketCount.toLocaleString()} games (Volumetric lower bound: >= ${a.volumetricLowerBound.toLocaleString()})`,
+    `Unit Bet Price:         ${formatBRL(a.financials.unitPrice)}`,
+    `Total Investment Cost:  ${formatBRL(a.costs.totalCost)}`,
+    `Prize Assumptions:      Quadra ${formatBRL(a.financials.prizeQuadra)} | Quina ${formatBRL(a.financials.prizeQuina)} | Sena ${formatBRL(a.financials.prizeSena)}`,
+    `Min Guaranteed Return:  ${formatBRL(a.minimumGuaranteed.grossReturn)} Gross | ${formatBRL(a.minimumGuaranteed.netProfit)} Net (${a.minimumGuaranteed.roiPct.toFixed(1)}% ROI)`,
+    `Expected Quadras/Draw:  ${a.expected.quadras.toFixed(4)} (${formatBRL(a.expected.quadraReturn)})`,
+    `Expected Quinas/Draw:   ${a.expected.quinas.toFixed(5)} (~1 in ${Math.round(a.expected.quinaOddsOneIn).toLocaleString()} draws | ${formatBRL(a.expected.quinaReturn)})`,
+    `Expected Senas/Draw:    ${a.expected.senas.toFixed(6)} (~1 in ${Math.round(a.expected.senaOddsOneIn).toLocaleString()} draws | ${formatBRL(a.expected.senaReturn)})`,
+    `Expected Return (No 6): ${formatBRL(a.expected.grossExclSena)} Gross | ${formatBRL(a.expected.netExclSena)} Net (${a.expected.roiExclSenaPct.toFixed(1)}% ROI)`,
+    `Expected Return (Full): ${formatBRL(a.expected.grossTotal)} Gross | ${formatBRL(a.expected.netTotal)} Net (${a.expected.roiTotalPct.toFixed(1)}% ROI)`,
+    `Break-Even Sena Prize:  ${formatBRL(a.breakEvenSenaPrize)}`,
+    '========================================================================',
+    '',
+    `ALL ${a.ticketCount.toLocaleString()} SIMPLE BETS (6 NUMBERS EACH):`,
+    '',
+  ];
+
+  return `${header.join('\n')}${buildPlainTicketsText(full60.tickets)}\n`;
+}
+
+/**
  * Generates an RFC-4180 compliant .csv export with UTF-8 BOM for seamless Excel import.
  *
  * @param {number[][]} tickets
@@ -116,7 +157,6 @@ export function buildCsvContent(tickets) {
     const formatted = padded.join(' - ');
     rows.push(`${gameId},${padded.join(',')},"${formatted}"`);
   }
-  // Prepend UTF-8 BOM for clean spreadsheet encoding
   return `\uFEFF${rows.join('\r\n')}\r\n`;
 }
 
