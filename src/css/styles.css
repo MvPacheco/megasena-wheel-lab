@@ -268,7 +268,106 @@ body {
   padding: 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: 1.35rem;
+}
+
+/* Primary Mode Tabs */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.mode-tab {
+  text-align: left;
+  padding: 0.9rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  transition: all 0.16s ease;
+  box-shadow: var(--shadow-card);
+}
+
+.mode-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.mode-tab.active {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.04));
+  border-color: var(--emerald-500);
+  color: var(--text-primary);
+}
+
+.mode-tab-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.mode-tab.active .mode-tab-title {
+  color: var(--emerald-400);
+}
+
+.mode-tab-sub {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.mode-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+}
+
+/* Full-60 Inputs Row */
+.full60-inputs-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+
+.full60-inputs-row .form-group {
+  margin-bottom: 0;
+}
+
+.summary-highlight-row {
+  background: rgba(16, 185, 129, 0.05);
+}
+
+.stress-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.stress-stat {
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.full60-tester-grid {
+  display: grid;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  gap: 0.38rem;
+}
+
+.insp-ball-sm {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  font-size: 0.78rem;
 }
 
 .config-grid {
@@ -1429,6 +1528,18 @@ body {
     grid-template-columns: 1fr;
   }
 
+  .full60-inputs-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .full60-cta-group {
+    grid-column: 1 / -1;
+  }
+
+  .full60-tester-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1437,6 +1548,15 @@ body {
 @media (max-width: 640px) {
   .main-container {
     padding: 1rem;
+  }
+
+  .mode-tabs,
+  .full60-inputs-row {
+    grid-template-columns: 1fr;
+  }
+
+  .full60-tester-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
   .volante-grid {

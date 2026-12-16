@@ -1,9 +1,13 @@
 /**
- * @fileoverview Application Controller for MegaSena Wheel Lab.
+ * @fileoverview Unified Application Controller for MegaSena Wheel Lab.
  *
- * Orchestrates user inputs, the 60-ball Volante, performance safeguards (v > 15),
- * dedicated Web Worker execution (with graceful main-thread fallback), instant live
- * financial recalculations, interactive 6-number draw inspection, and exports.
+ * Manages TWO complementary production modes:
+ *   - Mode 1 (Default): Full 60-Number Mega-Sena Unconditional Quadra Closure L(60, 6, 4, 6)
+ *     Inputs: Unit bet price + Quadra/Quina/Sena prizes.
+ *     Outputs: Exact simple 6-number games guaranteeing ≥ 1 Quadra across ALL 50,063,860 draws,
+ *              total cost, exact closed-form expected return, break-even jackpot, live 60-ball
+ *              draw verifier, and one-click Copy / .CSV / .TXT export.
+ *   - Mode 2: Custom Number Pool (6-20 Numbers) — Exact Set Cover L(v, 6, t, m) for Quadra/Quina.
  */
 
 import {
@@ -19,10 +23,16 @@ import {
 import { generateCombinatorialWheel } from './setCoverEngine.js';
 import { simulateAllDrawsExhaustive, evaluateSingleDraw } from './roiSimulator.js';
 import {
+  generateFull60QuadraWheel,
+  computeFull60Financials,
+  evaluateFull60SingleDraw,
+} from './full60Engine.js';
+import {
   padBall,
   formatBRL,
   buildPlainTicketsText,
   buildTxtReport,
+  buildFull60TxtReport,
   buildCsvContent,
   downloadTextFile,
   copyToClipboard,
@@ -34,39 +44,92 @@ import {
   renderDistributionCharts,
   renderDrawInspector,
   renderTicketsList,
+  renderFull60ProofBanner,
+  renderFull60KpiGrid,
+  renderFull60FinancialTable,
+  renderFull60ConstructionCard,
+  renderFull60DrawTester,
 } from './uiRenderer.js';
 
-const DEFAULT_POOL = [4, 12, 17, 23, 29, 35, 41, 48, 53, 59];
+const DEFAULT_CUSTOM_POOL = [4, 12, 17, 23, 29, 35, 41, 48, 53, 59];
 const TICKETS_PER_PAGE = 60;
 
 const state = {
-  selectedPool: new Set(DEFAULT_POOL),
+  activeMode: /** @type {'full60' | 'custom'} */ ('full60'),
+
+  worker: /** @type {Worker | null} */ (null),
+  activeJobId: 0,
+  isComputingFull60: false,
+  isComputingCustom: false,
+
+  full60: /** @type {any} */ (null),
+  f60TestedDraw: new Set([4, 12, 23, 35, 48, 59]),
+  f60TestedResult: /** @type {any} */ (null),
+  f60SearchFilter: '',
+  f60WinningOnly: false,
+  f60TicketPage: 1,
+
+  customInitialized: false,
+  selectedPool: new Set(DEFAULT_CUSTOM_POOL),
   targetHits: /** @type {4 | 5} */ (4),
   conditionMode: /** @type {'6' | '5' | 'strict'} */ ('6'),
   optimizationDepth: /** @type {'balanced' | 'deep'} */ ('balanced'),
   safeguardConfirmed: false,
-  isComputing: false,
-
-  // Active Worker & job tracking
-  worker: /** @type {Worker | null} */ (null),
-  activeJobId: 0,
-
-  // Computed outputs
   wheel: /** @type {any} */ (null),
   simulation: /** @type {any} */ (null),
-
-  // Interactive Draw Inspector state
   inspectedBalls: new Set(),
   inspectedResult: /** @type {any} */ (null),
-
-  // Ticket table filter & pagination
   searchFilter: '',
   winningOnly: false,
   ticketPage: 1,
 };
 
-// DOM References
 const dom = {
+  headerNotationBadge: document.getElementById('headerNotationBadge'),
+  engineStatusPill: document.getElementById('engineStatusPill'),
+  engineStatusText: document.getElementById('engineStatusText'),
+  tabFull60: document.getElementById('tabFull60'),
+  tabCustomPool: document.getElementById('tabCustomPool'),
+  full60Section: document.getElementById('full60Section'),
+  customPoolSection: document.getElementById('customPoolSection'),
+
+  f60UnitPrice: /** @type {HTMLInputElement} */ (document.getElementById('f60UnitPrice')),
+  f60PrizeQuadra: /** @type {HTMLInputElement} */ (document.getElementById('f60PrizeQuadra')),
+  f60PrizeQuina: /** @type {HTMLInputElement} */ (document.getElementById('f60PrizeQuina')),
+  f60PrizeSena: /** @type {HTMLInputElement} */ (document.getElementById('f60PrizeSena')),
+  btnRunFull60: /** @type {HTMLButtonElement} */ (document.getElementById('btnRunFull60')),
+  f60ProgressContainer: document.getElementById('f60ProgressContainer'),
+  f60ProgressDetail: document.getElementById('f60ProgressDetail'),
+  f60ProgressPercent: document.getElementById('f60ProgressPercent'),
+  f60ProgressBar: document.getElementById('f60ProgressBar'),
+
+  f60ResultsSection: document.getElementById('f60ResultsSection'),
+  f60ProofBanner: document.getElementById('f60ProofBanner'),
+  f60KpiGrid: document.getElementById('f60KpiGrid'),
+  f60BreakEvenBadge: document.getElementById('f60BreakEvenBadge'),
+  f60FinancialBody: document.getElementById('f60FinancialBody'),
+  f60Footnote: document.getElementById('f60Footnote'),
+  f60ConstructionCard: document.getElementById('f60ConstructionCard'),
+
+  f60TesterGrid: document.getElementById('f60TesterGrid'),
+  f60TesterSummary: document.getElementById('f60TesterSummary'),
+  btnF60TestRandom: document.getElementById('btnF60TestRandom'),
+  btnF60TestSplit33: document.getElementById('btnF60TestSplit33'),
+  btnF60TestSplit42: document.getElementById('btnF60TestSplit42'),
+  btnF60TestSplit60: document.getElementById('btnF60TestSplit60'),
+  btnF60TestClear: document.getElementById('btnF60TestClear'),
+
+  f60TicketsCountTitle: document.getElementById('f60TicketsCountTitle'),
+  btnF60Copy: document.getElementById('btnF60Copy'),
+  btnF60ExportCsv: document.getElementById('btnF60ExportCsv'),
+  btnF60ExportTxt: document.getElementById('btnF60ExportTxt'),
+  f60SearchInput: /** @type {HTMLInputElement} */ (document.getElementById('f60SearchInput')),
+  f60FilterWinningWrap: document.getElementById('f60FilterWinningWrap'),
+  chkF60WinningOnly: /** @type {HTMLInputElement} */ (document.getElementById('chkF60WinningOnly')),
+  f60WinningCount: document.getElementById('f60WinningCount'),
+  f60TicketsPagination: document.getElementById('f60TicketsPagination'),
+  f60TicketsGrid: document.getElementById('f60TicketsGrid'),
+
   volanteGrid: document.getElementById('volanteGrid'),
   poolCountDisplay: document.getElementById('poolCountDisplay'),
   selectedPoolPills: document.getElementById('selectedPoolPills'),
@@ -101,9 +164,6 @@ const dom = {
   progressDetail: document.getElementById('progressDetail'),
   progressPercent: document.getElementById('progressPercent'),
   progressBar: document.getElementById('progressBar'),
-
-  engineStatusPill: document.getElementById('engineStatusPill'),
-  engineStatusText: document.getElementById('engineStatusText'),
 
   resultsSection: document.getElementById('resultsSection'),
   verificationBanner: document.getElementById('verificationBanner'),
@@ -155,6 +215,275 @@ function setEngineStatus(mode, text) {
   dom.engineStatusText.textContent = text;
 }
 
+function destroyWorker() {
+  if (state.worker) {
+    state.worker.terminate();
+    state.worker = null;
+  }
+}
+
+function switchMode(mode) {
+  state.activeMode = mode;
+  const isFull60 = mode === 'full60';
+
+  dom.tabFull60.classList.toggle('active', isFull60);
+  dom.tabFull60.setAttribute('aria-selected', isFull60 ? 'true' : 'false');
+  dom.tabCustomPool.classList.toggle('active', !isFull60);
+  dom.tabCustomPool.setAttribute('aria-selected', !isFull60 ? 'true' : 'false');
+
+  dom.full60Section.classList.toggle('hidden', !isFull60);
+  dom.customPoolSection.classList.toggle('hidden', isFull60);
+
+  if (isFull60) {
+    dom.headerNotationBadge.textContent = 'L(60, 6, 4, 6)';
+    if (state.full60) {
+      setEngineStatus('ready', `Verified (${state.full60.ticketCount.toLocaleString()} games)`);
+    }
+  } else {
+    dom.headerNotationBadge.textContent = `L(${state.selectedPool.size}, 6, ${state.targetHits}, ${getEffectiveConditionM()})`;
+    if (!state.customInitialized) {
+      state.customInitialized = true;
+      runCustomWheelComputation();
+    } else if (state.wheel) {
+      setEngineStatus('ready', `Verified (${state.wheel.ticketCount} games)`);
+    }
+  }
+}
+
+function getFull60Financials() {
+  return {
+    unitPrice: Math.max(0.01, parseFloat(dom.f60UnitPrice.value) || 6.0),
+    prizeQuadra: Math.max(0, parseFloat(dom.f60PrizeQuadra.value) || 0),
+    prizeQuina: Math.max(0, parseFloat(dom.f60PrizeQuina.value) || 0),
+    prizeSena: Math.max(0, parseFloat(dom.f60PrizeSena.value) || 0),
+  };
+}
+
+function setFull60Busy(busy, detail = '') {
+  state.isComputingFull60 = busy;
+  dom.btnRunFull60.disabled = busy;
+  dom.f60ProgressContainer.classList.toggle('hidden', !busy);
+  if (busy) {
+    setEngineStatus('busy', 'Building L(60,6,4,6)…');
+    dom.f60ProgressDetail.textContent = detail || 'Constructing 60-number covering design…';
+    dom.f60ProgressPercent.textContent = '0%';
+    dom.f60ProgressBar.style.width = '0%';
+  }
+}
+
+function runFull60Computation() {
+  const jobId = ++state.activeJobId;
+  const financials = getFull60Financials();
+
+  setFull60Busy(true, 'Starting Web Worker for L(60, 6, 4, 6)…');
+  destroyWorker();
+
+  let launched = false;
+  if (typeof Worker !== 'undefined') {
+    try {
+      const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      state.worker = worker;
+      launched = true;
+
+      worker.onmessage = (e) => {
+        if (e.data.id !== state.activeJobId) return;
+        const { type, payload } = e.data;
+        if (type === 'PROGRESS') {
+          dom.f60ProgressDetail.textContent = payload.detail;
+          dom.f60ProgressPercent.textContent = `${payload.percent}%`;
+          dom.f60ProgressBar.style.width = `${payload.percent}%`;
+        } else if (type === 'FULL_60_RESULT') {
+          onFull60Success(payload);
+        } else if (type === 'ERROR') {
+          setFull60Busy(false);
+          setEngineStatus('error', 'Computation Error');
+          showToast(`Error: ${payload.message}`);
+        }
+      };
+
+      worker.onerror = () => {
+        if (jobId === state.activeJobId && state.isComputingFull60) {
+          destroyWorker();
+          runFull60MainFallback(financials);
+        }
+      };
+
+      worker.postMessage({ id: jobId, type: 'SOLVE_FULL_60', payload: { financials } });
+    } catch {
+      launched = false;
+    }
+  }
+
+  if (!launched) {
+    runFull60MainFallback(financials);
+  }
+}
+
+function runFull60MainFallback(financials) {
+  setTimeout(() => {
+    try {
+      const res = generateFull60QuadraWheel({ financials });
+      onFull60Success(res);
+    } catch (err) {
+      setFull60Busy(false);
+      setEngineStatus('error', 'Computation Error');
+      showToast(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, 16);
+}
+
+function onFull60Success(result) {
+  state.full60 = result;
+  state.f60SearchFilter = '';
+  dom.f60SearchInput.value = '';
+  state.f60WinningOnly = false;
+  dom.chkF60WinningOnly.checked = false;
+  state.f60TicketPage = 1;
+
+  recomputeFull60TestedDraw();
+  setFull60Busy(false);
+  if (state.activeMode === 'full60') {
+    setEngineStatus('ready', `Verified (${result.ticketCount.toLocaleString()} games)`);
+  }
+  dom.f60ResultsSection.classList.remove('hidden');
+  renderFull60All();
+}
+
+function refreshFull60FinancialsLive() {
+  if (!state.full60 || state.isComputingFull60) return;
+  state.full60.analysis = computeFull60Financials(
+    state.full60.ticketCount,
+    getFull60Financials()
+  );
+  recomputeFull60TestedDraw();
+  renderFull60All();
+}
+
+function recomputeFull60TestedDraw() {
+  if (!state.full60 || state.f60TestedDraw.size !== TICKET_SIZE) {
+    state.f60TestedResult = null;
+    return;
+  }
+  state.f60TestedResult = evaluateFull60SingleDraw(
+    state.full60.lowMasks,
+    state.full60.highMasks,
+    Array.from(state.f60TestedDraw),
+    getFull60Financials()
+  );
+}
+
+function renderFull60All() {
+  const f60 = state.full60;
+  if (!f60) return;
+
+  renderFull60ProofBanner(dom.f60ProofBanner, f60);
+  renderFull60KpiGrid(dom.f60KpiGrid, f60);
+  renderFull60FinancialTable(dom.f60FinancialBody, dom.f60BreakEvenBadge, dom.f60Footnote, f60);
+  renderFull60ConstructionCard(dom.f60ConstructionCard, f60);
+  renderFull60DrawTester(
+    dom.f60TesterGrid,
+    dom.f60TesterSummary,
+    state.f60TestedDraw,
+    state.f60TestedResult,
+    onToggleF60TestBall
+  );
+  dom.f60TicketsCountTitle.textContent = f60.ticketCount.toLocaleString();
+  renderFull60Tickets();
+}
+
+function onToggleF60TestBall(num) {
+  if (state.f60TestedDraw.has(num)) {
+    state.f60TestedDraw.delete(num);
+  } else {
+    if (state.f60TestedDraw.size >= TICKET_SIZE) {
+      const oldest = state.f60TestedDraw.values().next().value;
+      state.f60TestedDraw.delete(oldest);
+    }
+    state.f60TestedDraw.add(num);
+  }
+  recomputeFull60TestedDraw();
+  state.f60TicketPage = 1;
+  renderFull60DrawTester(
+    dom.f60TesterGrid,
+    dom.f60TesterSummary,
+    state.f60TestedDraw,
+    state.f60TestedResult,
+    onToggleF60TestBall
+  );
+  renderFull60Tickets();
+}
+
+function renderFull60Tickets() {
+  if (!state.full60) return;
+  const tickets = state.full60.tickets;
+  const winningMap = state.f60TestedResult ? state.f60TestedResult.winningMap : null;
+
+  if (winningMap) {
+    dom.f60FilterWinningWrap.classList.remove('hidden');
+    dom.f60WinningCount.textContent = String(winningMap.size);
+  } else {
+    dom.f60FilterWinningWrap.classList.add('hidden');
+    state.f60WinningOnly = false;
+    dom.chkF60WinningOnly.checked = false;
+  }
+
+  const filterTokens = state.f60SearchFilter
+    .trim()
+    .split(/[\s,\-]+/)
+    .map((s) => parseInt(s, 10))
+    .filter((n) => !Number.isNaN(n) && n >= 1 && n <= MEGA_SENA_TOTAL_NUMBERS);
+
+  /** @type {number[]} */
+  const filteredIndices = [];
+  for (let i = 0; i < tickets.length; i++) {
+    if (state.f60WinningOnly && winningMap && !winningMap.has(i)) continue;
+    if (filterTokens.length > 0) {
+      const nums = tickets[i];
+      let ok = true;
+      for (const tok of filterTokens) {
+        if (!nums.includes(tok)) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+    }
+    filteredIndices.push(i);
+  }
+
+  renderTicketsList({
+    gridContainer: dom.f60TicketsGrid,
+    paginationContainer: dom.f60TicketsPagination,
+    tickets,
+    filteredIndices,
+    page: state.f60TicketPage,
+    pageSize: TICKETS_PER_PAGE,
+    highlightedBalls: state.f60TestedDraw,
+    winningMap,
+    onPageChange: (newPage) => {
+      state.f60TicketPage = newPage;
+      renderFull60Tickets();
+    },
+  });
+}
+
+function randomDistinctFromRange(min, max, count) {
+  const arr = [];
+  for (let i = min; i <= max; i++) arr.push(i);
+  for (let i = 0; i < count; i++) {
+    const j = i + Math.floor(Math.random() * (arr.length - i));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr.slice(0, count);
+}
+
+function applyF60TestDraw(numbers) {
+  state.f60TestedDraw = new Set(numbers.sort((a, b) => a - b));
+  recomputeFull60TestedDraw();
+  state.f60TicketPage = 1;
+  renderFull60All();
+}
+
 function getSortedPool() {
   return Array.from(state.selectedPool).sort((a, b) => a - b);
 }
@@ -165,7 +494,7 @@ function getEffectiveConditionM() {
   return 6;
 }
 
-function getFinancialParams() {
+function getCustomFinancialParams() {
   return {
     unitPrice: Math.max(0.01, parseFloat(dom.inputUnitPrice.value) || 6.0),
     prizeQuadra: Math.max(0, parseFloat(dom.inputPrizeQuadra.value) || 0),
@@ -174,9 +503,6 @@ function getFinancialParams() {
   };
 }
 
-/**
- * Builds the 60-ball Mega-Sena Volante DOM once.
- */
 function initVolanteGrid() {
   const frag = document.createDocumentFragment();
   for (let n = 1; n <= MEGA_SENA_TOTAL_NUMBERS; n++) {
@@ -193,12 +519,12 @@ function initVolanteGrid() {
 }
 
 function togglePoolNumber(num) {
-  if (state.isComputing) return;
+  if (state.isComputingCustom) return;
   if (state.selectedPool.has(num)) {
     state.selectedPool.delete(num);
   } else {
     if (state.selectedPool.size >= MAX_POOL_SIZE) {
-      showToast(`Exact covering is capped at ${MAX_POOL_SIZE} numbers (Caixa official limit).`);
+      showToast(`Custom pool exact covering is capped at ${MAX_POOL_SIZE} numbers. Use All-60 mode for all 60!`);
       return;
     }
     state.selectedPool.add(num);
@@ -223,9 +549,7 @@ function syncPoolUI() {
         ? 'var(--gold-400)'
         : 'var(--emerald-400)';
 
-  // Update 60 balls
-  const buttons = dom.volanteGrid.querySelectorAll('.ball-btn');
-  for (const btn of buttons) {
+  for (const btn of dom.volanteGrid.querySelectorAll('.ball-btn')) {
     const n = Number(btn.dataset.num);
     const isSel = state.selectedPool.has(n);
     btn.classList.toggle('selected', isSel);
@@ -233,7 +557,6 @@ function syncPoolUI() {
     btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
   }
 
-  // Selected pool chips
   if (v === 0) {
     dom.selectedPoolPills.innerHTML = `<span class="muted" style="font-size: 0.78rem;">No numbers selected yet — pick at least 6 balls or click Randomize.</span>`;
   } else {
@@ -248,7 +571,6 @@ function syncPoolUI() {
     });
   }
 
-  // Condition dropdown availability (m = 5 equals Strict when t = 5)
   const opt5 = dom.conditionSelect.querySelector('option[value="5"]');
   if (opt5) {
     opt5.disabled = state.targetHits === 5;
@@ -265,12 +587,14 @@ function syncPreflightAndSafeguard() {
   const v = state.selectedPool.size;
   const t = state.targetHits;
   const m = getEffectiveConditionM();
-  const financials = getFinancialParams();
+  const financials = getCustomFinancialParams();
 
-  dom.designNotationBadge.textContent =
-    v >= TICKET_SIZE ? `L(${v}, 6, ${t}, ${m})` : `Select ≥ 6 numbers`;
+  const notation = v >= TICKET_SIZE ? `L(${v}, 6, ${t}, ${m})` : 'Select ≥ 6 numbers';
+  dom.designNotationBadge.textContent = notation;
+  if (state.activeMode === 'custom') {
+    dom.headerNotationBadge.textContent = notation;
+  }
 
-  // Update condition helper text
   if (m === 6) {
     dom.conditionHint.textContent =
       'Default economical wheel: covers 100% of all C(v, 6) possible 6-number draws inside your pool.';
@@ -301,7 +625,6 @@ function syncPreflightAndSafeguard() {
   dom.pfLowerBound.textContent = `≥ ${bounds.lowerBound.toLocaleString()} tickets`;
   dom.pfPoolOdds.textContent = `1 in ${Math.round(odds.oneInN).toLocaleString()}`;
 
-  // Performance Safeguard Banner for v > 15
   if (v > SAFE_POOL_WARNING_THRESHOLD) {
     dom.safeguardBanner.classList.remove('hidden');
     dom.safeguardPoolSize.textContent = String(v);
@@ -312,26 +635,17 @@ function syncPreflightAndSafeguard() {
       `theoretical minimum: <strong>≥ ${bounds.lowerBound.toLocaleString()} tickets</strong> / ` +
       `at least <strong>${formatBRL(minPossibleCost)}</strong>). ` +
       `Computation runs in a background Web Worker and can be cancelled anytime.`;
-    dom.btnGenerate.disabled = state.isComputing || !state.safeguardConfirmed;
+    dom.btnGenerate.disabled = state.isComputingCustom || !state.safeguardConfirmed;
   } else {
     dom.safeguardBanner.classList.add('hidden');
-    dom.btnGenerate.disabled = state.isComputing;
+    dom.btnGenerate.disabled = state.isComputingCustom;
   }
 }
 
-/**
- * Terminates any active Web Worker cleanly.
- */
-function destroyWorker() {
-  if (state.worker) {
-    state.worker.terminate();
-    state.worker = null;
-  }
-}
-
-function setComputingUI(busy, detail = '') {
-  state.isComputing = busy;
-  dom.btnGenerate.disabled = busy || (state.selectedPool.size > SAFE_POOL_WARNING_THRESHOLD && !state.safeguardConfirmed);
+function setCustomBusy(busy, detail = '') {
+  state.isComputingCustom = busy;
+  dom.btnGenerate.disabled =
+    busy || (state.selectedPool.size > SAFE_POOL_WARNING_THRESHOLD && !state.safeguardConfirmed);
   dom.btnCancel.classList.toggle('hidden', !busy);
   dom.progressContainer.classList.toggle('hidden', !busy);
   if (busy) {
@@ -342,11 +656,7 @@ function setComputingUI(busy, detail = '') {
   }
 }
 
-/**
- * Launches Set Cover + Exhaustive ROI Simulation inside a dedicated Web Worker,
- * with automatic main-thread fallback if Workers are restricted by host environment.
- */
-function runWheelComputation() {
+function runCustomWheelComputation() {
   const sortedPool = getSortedPool();
   if (sortedPool.length < TICKET_SIZE) {
     showToast('Please select at least 6 numbers.');
@@ -363,10 +673,10 @@ function runWheelComputation() {
     targetHits: state.targetHits,
     conditionHits: getEffectiveConditionM(),
     optimizationDepth: state.optimizationDepth,
-    financials: getFinancialParams(),
+    financials: getCustomFinancialParams(),
   };
 
-  setComputingUI(true, 'Starting Web Worker…');
+  setCustomBusy(true, 'Starting Web Worker…');
   destroyWorker();
 
   let workerLaunched = false;
@@ -388,17 +698,18 @@ function runWheelComputation() {
             ...data.wheel,
             ticketMasks: Uint32Array.from(data.wheel.ticketMasks),
           };
-          onComputationSuccess(wheel, data.simulation);
+          onCustomSuccess(wheel, data.simulation);
         } else if (type === 'ERROR') {
-          onComputationError(data.message);
+          setCustomBusy(false);
+          setEngineStatus('error', 'Computation Error');
+          showToast(`Error: ${data.message}`);
         }
       };
 
       worker.onerror = () => {
-        // Fallback to main thread if module worker failed to load (e.g. file:// origin)
-        if (jobId === state.activeJobId && state.isComputing) {
+        if (jobId === state.activeJobId && state.isComputingCustom) {
           destroyWorker();
-          runMainThreadFallback(payload);
+          runCustomMainFallback(payload);
         }
       };
 
@@ -409,11 +720,11 @@ function runWheelComputation() {
   }
 
   if (!workerLaunched) {
-    runMainThreadFallback(payload);
+    runCustomMainFallback(payload);
   }
 }
 
-function runMainThreadFallback(payload) {
+function runCustomMainFallback(payload) {
   setTimeout(() => {
     try {
       const wheel = generateCombinatorialWheel({
@@ -427,14 +738,16 @@ function runMainThreadFallback(payload) {
         wheel.sortedPool,
         payload.financials
       );
-      onComputationSuccess(wheel, simulation);
+      onCustomSuccess(wheel, simulation);
     } catch (err) {
-      onComputationError(err instanceof Error ? err.message : String(err));
+      setCustomBusy(false);
+      setEngineStatus('error', 'Computation Error');
+      showToast(`Error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, 16);
 }
 
-function onComputationSuccess(wheel, simulation) {
+function onCustomSuccess(wheel, simulation) {
   state.wheel = wheel;
   state.simulation = simulation;
   state.searchFilter = '';
@@ -443,39 +756,28 @@ function onComputationSuccess(wheel, simulation) {
   dom.chkWinningOnly.checked = false;
   state.ticketPage = 1;
 
-  // Pre-load the Worst-Case Floor draw into the interactive inspector so user sees proof immediately
   state.inspectedBalls = new Set(simulation.minimumGuaranteed.exampleDraw);
   recomputeInspectedDraw();
 
-  setComputingUI(false);
-  setEngineStatus('ready', `Verified (${wheel.ticketCount} games)`);
+  setCustomBusy(false);
+  if (state.activeMode === 'custom') {
+    setEngineStatus('ready', `Verified (${wheel.ticketCount} games)`);
+  }
   dom.resultsSection.classList.remove('hidden');
-
-  renderAllResults();
+  renderAllCustomResults();
 }
 
-function onComputationError(message) {
-  setComputingUI(false);
-  setEngineStatus('error', 'Computation Error');
-  showToast(`Error: ${message}`);
-}
-
-/**
- * Re-runs ONLY the ultra-fast (< 10ms) exhaustive ROI simulation when user edits
- * Unit Bet Price or Prize Estimates, without recomputing the combinatorial wheel!
- */
-function refreshFinancialsLive() {
+function refreshCustomFinancialsLive() {
   syncPreflightAndSafeguard();
-  if (!state.wheel || state.isComputing) return;
+  if (!state.wheel || state.isComputingCustom) return;
 
-  const financials = getFinancialParams();
   state.simulation = simulateAllDrawsExhaustive(
     state.wheel.ticketMasks,
     state.wheel.sortedPool,
-    financials
+    getCustomFinancialParams()
   );
   recomputeInspectedDraw();
-  renderAllResults();
+  renderAllCustomResults();
 }
 
 function recomputeInspectedDraw() {
@@ -488,11 +790,11 @@ function recomputeInspectedDraw() {
     state.wheel.tickets,
     state.wheel.sortedPool,
     Array.from(state.inspectedBalls),
-    getFinancialParams()
+    getCustomFinancialParams()
   );
 }
 
-function renderAllResults() {
+function renderAllCustomResults() {
   const { wheel, simulation } = state;
   if (!wheel || !simulation) return;
 
@@ -519,7 +821,7 @@ function renderAllResults() {
   );
 
   dom.ticketsCountTitle.textContent = wheel.ticketCount.toLocaleString();
-  renderFilteredTickets();
+  renderFilteredCustomTickets();
 }
 
 function onToggleInspectBall(num) {
@@ -527,7 +829,6 @@ function onToggleInspectBall(num) {
     state.inspectedBalls.delete(num);
   } else {
     if (state.inspectedBalls.size >= TICKET_SIZE) {
-      // Replace oldest selection seamlessly so user can explore effortlessly
       const first = state.inspectedBalls.values().next().value;
       state.inspectedBalls.delete(first);
     }
@@ -543,10 +844,10 @@ function onToggleInspectBall(num) {
     state.inspectedResult,
     onToggleInspectBall
   );
-  renderFilteredTickets();
+  renderFilteredCustomTickets();
 }
 
-function renderFilteredTickets() {
+function renderFilteredCustomTickets() {
   if (!state.wheel) return;
   const tickets = state.wheel.tickets;
   const winningMap = state.inspectedResult ? state.inspectedResult.winningMap : null;
@@ -560,7 +861,6 @@ function renderFilteredTickets() {
     dom.chkWinningOnly.checked = false;
   }
 
-  // Parse space/comma/hyphen-separated ball filter tokens
   const filterTokens = state.searchFilter
     .trim()
     .split(/[\s,\-]+/)
@@ -596,15 +896,99 @@ function renderFilteredTickets() {
     winningMap,
     onPageChange: (newPage) => {
       state.ticketPage = newPage;
-      renderFilteredTickets();
+      renderFilteredCustomTickets();
     },
   });
 }
 
 function bindEvents() {
-  // Quick-Pick button
+  dom.tabFull60.addEventListener('click', () => switchMode('full60'));
+  dom.tabCustomPool.addEventListener('click', () => switchMode('custom'));
+
+  let f60Timer = null;
+  const onF60FinInput = () => {
+    if (f60Timer) clearTimeout(f60Timer);
+    f60Timer = setTimeout(refreshFull60FinancialsLive, 80);
+  };
+  dom.f60UnitPrice.addEventListener('input', onF60FinInput);
+  dom.f60PrizeQuadra.addEventListener('input', onF60FinInput);
+  dom.f60PrizeQuina.addEventListener('input', onF60FinInput);
+  dom.f60PrizeSena.addEventListener('input', onF60FinInput);
+
+  document.querySelectorAll('.f60-preset').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      dom.f60PrizeQuadra.value = chip.getAttribute('data-q4') || '800';
+      dom.f60PrizeQuina.value = chip.getAttribute('data-q5') || '58000';
+      dom.f60PrizeSena.value = chip.getAttribute('data-q6') || '15000000';
+      refreshFull60FinancialsLive();
+      showToast(`Applied ${chip.textContent} prize scenario.`);
+    });
+  });
+
+  dom.btnRunFull60.addEventListener('click', runFull60Computation);
+
+  dom.btnF60TestRandom.addEventListener('click', () => {
+    applyF60TestDraw(randomDistinctFromRange(1, 60, 6));
+  });
+  dom.btnF60TestSplit33.addEventListener('click', () => {
+    const low = randomDistinctFromRange(1, 30, 3);
+    const high = randomDistinctFromRange(31, 60, 3);
+    applyF60TestDraw([...low, ...high]);
+  });
+  dom.btnF60TestSplit42.addEventListener('click', () => {
+    const low = randomDistinctFromRange(1, 30, 4);
+    const high = randomDistinctFromRange(31, 60, 2);
+    applyF60TestDraw([...low, ...high]);
+  });
+  dom.btnF60TestSplit60.addEventListener('click', () => {
+    applyF60TestDraw(randomDistinctFromRange(1, 30, 6));
+  });
+  dom.btnF60TestClear.addEventListener('click', () => {
+    state.f60TestedDraw.clear();
+    state.f60TestedResult = null;
+    state.f60WinningOnly = false;
+    dom.chkF60WinningOnly.checked = false;
+    state.f60TicketPage = 1;
+    renderFull60All();
+  });
+
+  dom.f60SearchInput.addEventListener('input', () => {
+    state.f60SearchFilter = dom.f60SearchInput.value;
+    state.f60TicketPage = 1;
+    renderFull60Tickets();
+  });
+  dom.chkF60WinningOnly.addEventListener('change', () => {
+    state.f60WinningOnly = dom.chkF60WinningOnly.checked;
+    state.f60TicketPage = 1;
+    renderFull60Tickets();
+  });
+  dom.btnF60Copy.addEventListener('click', async () => {
+    if (!state.full60) return;
+    const text = buildPlainTicketsText(state.full60.tickets);
+    const ok = await copyToClipboard(text);
+    showToast(
+      ok
+        ? `Copied all ${state.full60.ticketCount.toLocaleString()} simple games to clipboard.`
+        : 'Clipboard access blocked — use .CSV or .TXT export.'
+    );
+  });
+  dom.btnF60ExportCsv.addEventListener('click', () => {
+    if (!state.full60) return;
+    const csv = buildCsvContent(state.full60.tickets);
+    const fname = `megasena-full60-quadra-${state.full60.ticketCount}games.csv`;
+    downloadTextFile(fname, csv, 'text/csv;charset=utf-8');
+    showToast(`Exported ${fname}`);
+  });
+  dom.btnF60ExportTxt.addEventListener('click', () => {
+    if (!state.full60) return;
+    const txt = buildFull60TxtReport(state.full60);
+    const fname = `megasena-full60-quadra-${state.full60.ticketCount}games.txt`;
+    downloadTextFile(fname, txt, 'text/plain;charset=utf-8');
+    showToast(`Exported ${fname}`);
+  });
+
   dom.btnQuickPick.addEventListener('click', () => {
-    if (state.isComputing) return;
+    if (state.isComputingCustom) return;
     const n = Math.max(TICKET_SIZE, Math.min(MAX_POOL_SIZE, parseInt(dom.quickPickCount.value, 10) || 10));
     dom.quickPickCount.value = String(n);
     state.selectedPool = new Set(generateQuickPick(n));
@@ -614,10 +998,9 @@ function bindEvents() {
     showToast(`Quick-picked ${n} random numbers.`);
   });
 
-  // Preset pool chips
   document.querySelectorAll('.chip[data-preset]').forEach((chip) => {
     chip.addEventListener('click', () => {
-      if (state.isComputing) return;
+      if (state.isComputingCustom) return;
       const n = Number(chip.getAttribute('data-preset'));
       dom.quickPickCount.value = String(n);
       state.selectedPool = new Set(generateQuickPick(n));
@@ -628,7 +1011,7 @@ function bindEvents() {
   });
 
   dom.btnClearPool.addEventListener('click', () => {
-    if (state.isComputing) return;
+    if (state.isComputingCustom) return;
     state.selectedPool.clear();
     state.safeguardConfirmed = false;
     dom.chkSafeguardConfirm.checked = false;
@@ -640,10 +1023,9 @@ function bindEvents() {
     syncPreflightAndSafeguard();
   });
 
-  // Target guarantee toggle (Quadra vs Quina)
   dom.segButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (state.isComputing) return;
+      if (state.isComputingCustom) return;
       const target = /** @type {4 | 5} */ (Number(btn.getAttribute('data-target')));
       state.targetHits = target;
       dom.segButtons.forEach((b) => {
@@ -664,34 +1046,31 @@ function bindEvents() {
     state.optimizationDepth = /** @type {'balanced' | 'deep'} */ (dom.optDepthSelect.value);
   });
 
-  // Live financial recalculation (debounced lightly)
   let finTimer = null;
-  const onFinInput = () => {
+  const onCustomFinInput = () => {
     if (finTimer) clearTimeout(finTimer);
-    finTimer = setTimeout(refreshFinancialsLive, 120);
+    finTimer = setTimeout(refreshCustomFinancialsLive, 120);
   };
-  dom.inputUnitPrice.addEventListener('input', onFinInput);
-  dom.inputPrizeQuadra.addEventListener('input', onFinInput);
-  dom.inputPrizeQuina.addEventListener('input', onFinInput);
-  dom.inputPrizeSena.addEventListener('input', onFinInput);
+  dom.inputUnitPrice.addEventListener('input', onCustomFinInput);
+  dom.inputPrizeQuadra.addEventListener('input', onCustomFinInput);
+  dom.inputPrizeQuina.addEventListener('input', onCustomFinInput);
+  dom.inputPrizeSena.addEventListener('input', onCustomFinInput);
 
-  // Generate & Cancel
-  dom.btnGenerate.addEventListener('click', runWheelComputation);
+  dom.btnGenerate.addEventListener('click', runCustomWheelComputation);
   dom.btnCancel.addEventListener('click', () => {
     state.activeJobId++;
     destroyWorker();
-    setComputingUI(false);
+    setCustomBusy(false);
     setEngineStatus('ready', 'Cancelled');
     showToast('Computation cancelled.');
   });
 
-  // Inspector scenario presets
   dom.btnInspectWorst.addEventListener('click', () => {
     if (!state.simulation) return;
     state.inspectedBalls = new Set(state.simulation.minimumGuaranteed.exampleDraw);
     recomputeInspectedDraw();
     state.ticketPage = 1;
-    renderAllResults();
+    renderAllCustomResults();
   });
 
   dom.btnInspectQuina.addEventListener('click', () => {
@@ -699,7 +1078,7 @@ function bindEvents() {
     state.inspectedBalls = new Set(state.simulation.sampleQuinaDraw);
     recomputeInspectedDraw();
     state.ticketPage = 1;
-    renderAllResults();
+    renderAllCustomResults();
   });
 
   dom.btnInspectBest.addEventListener('click', () => {
@@ -707,7 +1086,7 @@ function bindEvents() {
     state.inspectedBalls = new Set(state.simulation.maximumScenario.exampleDraw);
     recomputeInspectedDraw();
     state.ticketPage = 1;
-    renderAllResults();
+    renderAllCustomResults();
   });
 
   dom.btnInspectRandom.addEventListener('click', () => {
@@ -720,7 +1099,7 @@ function bindEvents() {
     state.inspectedBalls = new Set(pool.slice(0, TICKET_SIZE));
     recomputeInspectedDraw();
     state.ticketPage = 1;
-    renderAllResults();
+    renderAllCustomResults();
   });
 
   dom.btnInspectClear.addEventListener('click', () => {
@@ -729,23 +1108,21 @@ function bindEvents() {
     state.winningOnly = false;
     dom.chkWinningOnly.checked = false;
     state.ticketPage = 1;
-    renderAllResults();
+    renderAllCustomResults();
   });
 
-  // Ticket filters
   dom.ticketSearchInput.addEventListener('input', () => {
     state.searchFilter = dom.ticketSearchInput.value;
     state.ticketPage = 1;
-    renderFilteredTickets();
+    renderFilteredCustomTickets();
   });
 
   dom.chkWinningOnly.addEventListener('change', () => {
     state.winningOnly = dom.chkWinningOnly.checked;
     state.ticketPage = 1;
-    renderFilteredTickets();
+    renderFilteredCustomTickets();
   });
 
-  // Export & Copy buttons
   dom.btnCopyTickets.addEventListener('click', async () => {
     if (!state.wheel) return;
     const text = buildPlainTicketsText(state.wheel.tickets);
@@ -773,14 +1150,12 @@ function bindEvents() {
     showToast(`Exported ${fname}`);
   });
 
-  // Math Modal
   dom.btnMathModal.addEventListener('click', () => dom.mathModal.showModal());
   dom.btnCloseMathModal.addEventListener('click', () => dom.mathModal.close());
   dom.mathModal.addEventListener('click', (e) => {
     if (e.target === dom.mathModal) dom.mathModal.close();
   });
 
-  // Theme Toggle
   dom.btnThemeToggle.addEventListener('click', () => {
     const html = document.documentElement;
     const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
@@ -789,10 +1164,8 @@ function bindEvents() {
   });
 }
 
-// Bootstrap Application
 initVolanteGrid();
 bindEvents();
 syncPoolUI();
 
-// Run immediate initial showcase wheel on the default 10-number pool (< 40ms)
-runWheelComputation();
+runFull60Computation();
