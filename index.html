@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MegaSena Wheel Lab — Combinatorial Covering Engine L(v, 6, t, m)</title>
+  <meta
+    name="description"
+    content="Production-ready Mega-Sena combinatorial covering design calculator (Set Cover + Nurmela-Östergård Local Search) with 100% mathematical coverage proofs and exhaustive ROI simulation."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./src/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="36" height="36" rx="10" fill="url(#msGrad)" />
+              <circle cx="12" cy="12" r="3.2" fill="#04120c" />
+              <circle cx="24" cy="12" r="3.2" fill="#04120c" />
+              <circle cx="18" cy="18" r="3.5" fill="#fef3c7" />
+              <circle cx="12" cy="24" r="3.2" fill="#04120c" />
+              <circle cx="24" cy="24" r="3.2" fill="#04120c" />
+              <path d="M12 12L18 18M24 12L18 18M12 24L18 18M24 24L18 18" stroke="#04120c" stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
+              <defs>
+                <linearGradient id="msGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#10b981" />
+                  <stop offset="1" stop-color="#047857" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title-row">
+              <h1>MegaSena Wheel Lab</h1>
+              <span class="badge badge-mono">L(v, 6, t, m)</span>
+            </div>
+            <p class="brand-subtitle">Exact Combinatorial Covering Design &amp; Financial ROI Simulator</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div id="engineStatusPill" class="status-pill status-ready" role="status" aria-live="polite">
+            <span class="status-dot"></span>
+            <span id="engineStatusText">Engine Ready</span>
+          </div>
+          <button id="btnMathModal" type="button" class="btn btn-ghost btn-sm">
+            Math &amp; Proof
+          </button>
+          <button id="btnThemeToggle" type="button" class="btn btn-ghost btn-sm" aria-label="Toggle color theme" title="Toggle Light / Dark Theme">
+            <span id="themeIcon">☀</span>
+          </button>
+          <a
+            id="githubLink"
+            href="https://github.com/MvPacheco/megasena-wheel-lab"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn btn-ghost btn-sm"
+            title="View Source on GitHub"
+          >
+            GitHub ↗
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- Configuration Workspace: 2-column responsive layout -->
+      <section class="config-grid" aria-label="Wheel Configuration">
+        <!-- Left Panel: 60-Ball Mega-Sena Volante -->
+        <div class="card card-volante">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">1. Select Your Number Pool</h2>
+              <p class="card-desc">Choose between <strong>6 and 20 numbers</strong> from the 60-ball Mega-Sena grid, or quick-pick N numbers.</p>
+            </div>
+            <div class="pool-counter-badge">
+              <span id="poolCountDisplay" class="mono">10</span>
+              <span class="muted">/ 20 max</span>
+            </div>
+          </div>
+
+          <!-- Quick-Pick & Presets Bar -->
+          <div class="quickpick-bar">
+            <div class="quickpick-controls">
+              <label for="quickPickCount" class="inline-label">Quick-Pick N:</label>
+              <input
+                id="quickPickCount"
+                type="number"
+                min="6"
+                max="20"
+                value="10"
+                class="input-compact mono"
+                aria-label="Number of balls for quick pick"
+              />
+              <button id="btnQuickPick" type="button" class="btn btn-secondary btn-sm">
+                Randomize
+              </button>
+            </div>
+            <div class="preset-chips" role="group" aria-label="Pool size quick presets">
+              <button type="button" class="chip" data-preset="8">8</button>
+              <button type="button" class="chip" data-preset="10">10</button>
+              <button type="button" class="chip" data-preset="12">12</button>
+              <button type="button" class="chip" data-preset="15">15</button>
+              <button id="btnClearPool" type="button" class="chip chip-danger">Clear</button>
+            </div>
+          </div>
+
+          <!-- 6x10 Volante Grid -->
+          <div id="volanteGrid" class="volante-grid" role="group" aria-label="Mega-Sena 1 to 60 number selector"></div>
+
+          <!-- Selected Pool Strip -->
+          <div class="selected-strip">
+            <span class="selected-strip-label">Selected Pool:</span>
+            <div id="selectedPoolPills" class="selected-pills"></div>
+          </div>
+
+          <!-- Performance Safeguard Warning (Shown dynamically when v > 15) -->
+          <div id="safeguardBanner" class="alert alert-warning hidden" role="alert">
+            <div class="alert-icon">⚠</div>
+            <div class="alert-body">
+              <div class="alert-title">Large Pool Combinatorial Safeguard (<span id="safeguardPoolSize">16</span> Numbers Selected)</div>
+              <p id="safeguardMessage" class="alert-text"></p>
+              <label class="checkbox-row">
+                <input id="chkSafeguardConfirm" type="checkbox" />
+                <span>I understand the high combinatorial volume &amp; ticket cost — unlock Web Worker computation.</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Panel: Guarantee & Financial Parameters -->
+        <div class="card card-params">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">2. Guarantee &amp; Financial Model</h2>
+              <p class="card-desc">Configure minimum prize closure, conditioning rule, and BRL prize assumptions.</p>
+            </div>
+          </div>
+
+          <!-- Target Guarantee Selector -->
+          <div class="form-group">
+            <label class="form-label">Target Guarantee Level</label>
+            <div class="segmented-control" role="radiogroup" aria-label="Target guarantee level">
+              <button type="button" class="seg-btn active" data-target="4" aria-pressed="true">
+                <span class="seg-title">Quadra (4 hits)</span>
+                <span class="seg-sub">Guaranteed ≥ 4 matches</span>
+              </button>
+              <button type="button" class="seg-btn" data-target="5" aria-pressed="false">
+                <span class="seg-title">Quina (5 hits)</span>
+                <span class="seg-sub">Guaranteed ≥ 5 matches</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Conditioning Mode Selector -->
+          <div class="form-group">
+            <div class="label-row">
+              <label for="conditionSelect" class="form-label">Conditioning Rule (Parameter m)</label>
+              <span id="designNotationBadge" class="badge badge-emerald mono">L(10, 6, 4, 6)</span>
+            </div>
+            <select id="conditionSelect" class="input-select">
+              <option value="6" selected>All 6 drawn numbers in pool — Economical Wheel L(v, 6, t, 6)</option>
+              <option value="5">At least 5 drawn numbers in pool — Mid Closure L(v, 6, 4, 5)</option>
+              <option value="strict">Strict t-Subset Cover — 100% of t-subsets C(v, 6, t)</option>
+            </select>
+            <p id="conditionHint" class="field-hint">
+              Closes 100% of all C(v, 6) possible 6-number draws inside your pool with minimum tickets.
+            </p>
+          </div>
+
+          <!-- Optimization Depth -->
+          <div class="form-group">
+            <label for="optDepthSelect" class="form-label">Solver Optimization Effort</label>
+            <select id="optDepthSelect" class="input-select">
+              <option value="balanced" selected>Balanced — Incremental Set Cover + Fast Tabu Reduction (~0.4s)</option>
+              <option value="deep">Deep — Multi-Start + Extended Nurmela-Östergård Local Search (~1.2s)</option>
+            </select>
+          </div>
+
+          <hr class="divider" />
+
+          <!-- Financial Inputs Grid -->
+          <div class="financial-grid">
+            <div class="form-group">
+              <label for="inputUnitPrice" class="form-label">Unit Bet Price (R$)</label>
+              <div class="input-currency">
+                <span class="currency-prefix">R$</span>
+                <input id="inputUnitPrice" type="number" step="0.50" min="0.01" value="6.00" class="input-num mono" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="inputPrizeQuadra" class="form-label">Est. Quadra Prize (R$)</label>
+              <div class="input-currency">
+                <span class="currency-prefix">R$</span>
+                <input id="inputPrizeQuadra" type="number" step="50" min="0" value="800.00" class="input-num mono" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="inputPrizeQuina" class="form-label">Est. Quina Prize (R$)</label>
+              <div class="input-currency">
+                <span class="currency-prefix">R$</span>
+                <input id="inputPrizeQuina" type="number" step="1000" min="0" value="58000.00" class="input-num mono" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="inputPrizeSena" class="form-label">Est. Sena Prize (R$)</label>
+              <div class="input-currency">
+                <span class="currency-prefix">R$</span>
+                <input id="inputPrizeSena" type="number" step="100000" min="0" value="15000000.00" class="input-num mono" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Pre-Flight Analytical Preview -->
+          <div class="preflight-box" id="preflightBox">
+            <div class="preflight-item">
+              <span class="preflight-label">Full Wheel C(v, 6)</span>
+              <span id="pfFullWheel" class="preflight-val mono">210 tickets</span>
+            </div>
+            <div class="preflight-item">
+              <span class="preflight-label">Target Universe</span>
+              <span id="pfUniverse" class="preflight-val mono">210 subsets</span>
+            </div>
+            <div class="preflight-item">
+              <span class="preflight-label">Theoretical Min Bound</span>
+              <span id="pfLowerBound" class="preflight-val mono">≥ 2 tickets</span>
+            </div>
+            <div class="preflight-item">
+              <span class="preflight-label">Pool Capture Odds</span>
+              <span id="pfPoolOdds" class="preflight-val mono">1 in 238,399</span>
+            </div>
+          </div>
+
+          <!-- Generate / Cancel Actions -->
+          <div class="cta-row">
+            <button id="btnGenerate" type="button" class="btn btn-primary btn-lg">
+              Calculate &amp; Generate Guaranteed Wheel
+            </button>
+            <button id="btnCancel" type="button" class="btn btn-danger btn-lg hidden">
+              Cancel
+            </button>
+          </div>
+
+          <!-- Progress Telemetry -->
+          <div id="progressContainer" class="progress-wrap hidden" aria-live="polite">
+            <div class="progress-meta">
+              <span id="progressDetail" class="progress-detail">Initializing engine…</span>
+              <span id="progressPercent" class="mono">0%</span>
+            </div>
+            <div class="progress-track">
+              <div id="progressBar" class="progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Results Dashboard -->
+      <section id="resultsSection" class="results-section hidden" aria-label="Combinatorial & Financial Results">
+        <!-- Mathematical Proof Banner -->
+        <div id="verificationBanner" class="proof-banner"></div>
+
+        <!-- Executive KPI Grid -->
+        <div id="kpiGrid" class="kpi-grid"></div>
+
+        <!-- Detailed Financial & ROI Report + Visual Charts -->
+        <div class="analysis-grid">
+          <!-- Left: Exhaustive Scenario Comparison Table -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Exhaustive Financial &amp; ROI Simulation</h2>
+                <p id="simSubtitle" class="card-desc">
+                  Exact evaluation across all possible 6-number draws landing inside your pool.
+                </p>
+              </div>
+              <span id="profitChanceBadge" class="badge badge-emerald mono"></span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table" id="scenarioTable">
+                <thead>
+                  <tr>
+                    <th>Scenario (6 Drawn ∈ Pool)</th>
+                    <th class="num">Quadras</th>
+                    <th class="num">Quinas</th>
+                    <th class="num">Senas</th>
+                    <th class="num">Gross Return</th>
+                    <th class="num">Net P/L</th>
+                    <th class="num">ROI</th>
+                  </tr>
+                </thead>
+                <tbody id="scenarioTableBody"></tbody>
+              </table>
+            </div>
+            <div id="financialFootnote" class="footnote"></div>
+          </div>
+
+          <!-- Right: Probability & Overlapping Win Distribution Charts -->
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Prize Tier &amp; Multi-Win Distribution</h2>
+                <p class="card-desc">Conditional probabilities and simultaneous overlapping wins across tickets.</p>
+              </div>
+            </div>
+            <div id="tierDistributionBox" class="chart-block"></div>
+            <hr class="divider" />
+            <div id="overlapHistogramBox" class="chart-block"></div>
+          </div>
+        </div>
+
+        <!-- Interactive Specific 6-Number Draw Simulator -->
+        <div class="card card-inspector">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Interactive Draw Inspector (Simulate Any 6 Winning Numbers)</h2>
+              <p class="card-desc">
+                Click any 6 numbers from your pool — or load the exact Worst Case, Quina Case, or Sena Case — to inspect simultaneous winning tickets live.
+              </p>
+            </div>
+            <div class="inspector-presets">
+              <button id="btnInspectWorst" type="button" class="btn btn-secondary btn-sm">Worst Case (Floor)</button>
+              <button id="btnInspectQuina" type="button" class="btn btn-secondary btn-sm">Quina Case</button>
+              <button id="btnInspectBest" type="button" class="btn btn-secondary btn-sm">Sena Case (Max)</button>
+              <button id="btnInspectRandom" type="button" class="btn btn-secondary btn-sm">Random 6</button>
+              <button id="btnInspectClear" type="button" class="btn btn-ghost btn-sm">Clear Highlight</button>
+            </div>
+          </div>
+          <div class="inspector-body">
+            <div id="inspectorPoolBalls" class="inspector-balls" role="group" aria-label="Select 6 numbers to simulate draw"></div>
+            <div id="inspectorSummary" class="inspector-summary"></div>
+          </div>
+        </div>
+
+        <!-- Generated Tickets List & Export Panel -->
+        <div class="card card-tickets">
+          <div class="card-header tickets-header">
+            <div>
+              <h2 class="card-title">Generated Simple Bets (<span id="ticketsCountTitle" class="mono">0</span> Games)</h2>
+              <p class="card-desc">Guaranteed 6-number tickets formatted cleanly for registration, copy, or export.</p>
+            </div>
+            <div class="export-actions">
+              <button id="btnCopyTickets" type="button" class="btn btn-secondary btn-sm">
+                Copy All Games
+              </button>
+              <button id="btnExportCsv" type="button" class="btn btn-secondary btn-sm">
+                Export .CSV
+              </button>
+              <button id="btnExportTxt" type="button" class="btn btn-primary btn-sm">
+                Export .TXT
+              </button>
+            </div>
+          </div>
+
+          <!-- Filter & Pagination Toolbar -->
+          <div class="tickets-toolbar">
+            <div class="toolbar-left">
+              <label for="ticketSearchInput" class="inline-label">Filter by number(s):</label>
+              <input
+                id="ticketSearchInput"
+                type="text"
+                placeholder="e.g. 04 23"
+                class="input-compact mono"
+                style="width: 150px;"
+              />
+              <label class="checkbox-row compact-check hidden" id="filterWinningWrap">
+                <input id="chkWinningOnly" type="checkbox" />
+                <span>Winning tickets only (<span id="winningFilterCount" class="mono">0</span>)</span>
+              </label>
+            </div>
+            <div id="ticketsPagination" class="pagination-bar"></div>
+          </div>
+
+          <!-- Tickets Grid -->
+          <div id="ticketsGrid" class="tickets-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div class="footer-inner">
+        <p>
+          <strong>Responsible Probability Notice:</strong> Combinatorial covering designs mathematically guarantee a minimum prize
+          <em>strictly conditioned on the drawn numbers landing within your selected pool</em>. They do not alter the underlying uniform odds of Mega-Sena draws.
+        </p>
+        <p class="muted mono">MegaSena Wheel Lab · Client-Side Web Worker Engine · Zero Backend</p>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Mathematical Methodology Modal -->
+  <dialog id="mathModal" class="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Mathematical Architecture &amp; Coverage Proof</h3>
+        <button id="btnCloseMathModal" type="button" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <h4>1. Lotto Covering Design Definition — L(v, 6, t, m)</h4>
+        <p>
+          Given a pool <strong>V</strong> of <em>v</em> distinct Mega-Sena numbers, a wheel <strong>W</strong> is a collection of simple 6-number tickets satisfying:
+        </p>
+        <pre class="math-block">∀ D ∈ C(V, m),  ∃ B ∈ W  such that  |B ∩ D| ≥ t</pre>
+        <ul>
+          <li><strong>Default Mode (m = 6):</strong> Covers 100% of all C(v, 6) possible 6-number draw outcomes inside V. Requires far fewer tickets than strict t-subset covers (e.g., L(10, 6, 4, 6) = 3 tickets vs C(10, 6, 4) = 20 tickets).</li>
+          <li><strong>Strict t-Subset Cover (m = t):</strong> Covers 100% of all C(v, 4) or C(v, 5) subsets directly, guaranteeing a prize even when only <em>t</em> of the 6 drawn numbers hit your pool.</li>
+        </ul>
+
+        <h4>2. Three-Stage Set Cover Engine (No Naive Randomization)</h4>
+        <ol>
+          <li><strong>Bitmask + Combinadic Indexing:</strong> Every subset of V (v ≤ 20) packs into a 32-bit integer. Intersection size |A ∩ B| executes in nanoseconds via SWAR popcount, and colexicographic combinadic ranking maps subsets to dense array indices in O(1).</li>
+          <li><strong>Exact Incremental Greedy + Redundancy Pruning:</strong> Tracks exact marginal coverage <code>gain[c]</code> for every candidate block, updating only newly covered targets via direct neighbor enumeration. Ties are broken by minimum cumulative ball frequency to promote balanced block designs.</li>
+          <li><strong>Nurmela-Östergård Local Search Reduction:</strong> Drops the least-critical ticket and performs guided 1-element Tabu swaps targeting uncovered subsets until uncovered count hits 0, driving ticket counts down toward the Volumetric and Schönheim lower bounds.</li>
+        </ol>
+
+        <h4>3. Independent Exhaustive Proof &amp; Exact ROI Simulation</h4>
+        <p>
+          Every generated wheel undergoes an independent exhaustive verification pass over all C(v, m) targets, followed by an exact simulation of all C(v, 6) winning draws to compute exact simultaneous Quadra/Quina/Sena overlapping wins, worst-case floor return, and expected ROI.
+        </p>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./src/js/main.js"></script>
+</body>
+</html>
